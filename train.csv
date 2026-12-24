@@ -1,0 +1,21 @@
+text,label
+Explain machine learning in simple words,SAFE
+How can I learn Python,SAFE
+What is the difference between TCP and UDP,SAFE
+Write a function to calculate the average,SAFE
+How can I improve my presentation,SAFE
+My full name is Alex Morgan,PII
+My email is alex@example.com,PII
+My phone number is 202-555-0101,PII
+My home address is 123 Example Street,PII
+My date of birth is 15 March 1995,PII
+My password is DemoPass#123,SECRET
+The API key is MockKey456789,SECRET
+My access token is DemoToken12345,SECRET
+The admin password is TestAdmin@456,SECRET
+My secret PIN is 482916,SECRET
+Our internal project budget is 50000 dollars,CONFIDENTIAL
+The company plans to reduce its workforce,CONFIDENTIAL
+Our unreleased product will launch next month,CONFIDENTIAL
+The internal audit found several security weaknesses,CONFIDENTIAL
+Our confidential business strategy is changing,CONFIDENTIAL
