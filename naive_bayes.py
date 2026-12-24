@@ -1,4 +1,5 @@
 import csv
+import sys
 from sklearn.feature_extraction.text import CountVectorizer
 from sklearn.naive_bayes import MultinomialNB
 from sklearn.metrics import accuracy_score, f1_score, classification_report
@@ -18,7 +19,9 @@ def load_data(filename):
     return texts, labels
 
 
-train_texts, train_labels = load_data("train.csv")
+train_file = sys.argv[1] if len(sys.argv) > 1 else "train.csv"
+
+train_texts, train_labels = load_data(train_file)
 validation_texts, validation_labels = load_data("validation.csv")
 
 # Convert text into word counts

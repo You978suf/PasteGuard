@@ -80,3 +80,51 @@ The model detected all sensitive examples in the validation dataset, but it clas
 
 I will increase the training dataset using publicly available data and test the same model again to see if more data can improve the results.
 
+
+
+
+
+\## Experiment 3 - Increasing the Training Data
+
+
+
+I wanted to see if adding more training data would improve the model without changing the algorithm.
+
+
+
+I increased the dataset from 20 to 400 samples using Gretel, OpenAssistant and Synthetic Confidential Business Excerpts. I kept the dataset balanced with 100 samples for each category.
+
+
+
+\### Results
+
+
+
+* Accuracy improved from 87.5% to 93.75%.
+* Macro-F1 improved from 0.861 to 0.937.
+* The model correctly classified 15 out of 16 validation samples.
+
+
+
+\### Problems
+
+
+
+While preparing the dataset, I faced a Windows file path length problem. I solved it by changing the Hugging Face cache location to a shorter path.
+
+
+
+The model also failed to detect a date of birth written as a birthday.
+
+
+
+Most sensitive examples from the public datasets are synthetic, and the validation dataset is still small.
+
+
+
+\### Next Step
+
+
+
+Test different feature extraction and preprocessing methods to improve the model further.
+
