@@ -124,3 +124,50 @@ Most sensitive examples from the public datasets are synthetic, and the validati
 
 Test different feature extraction and preprocessing methods to improve the model further.
 
+
+## Experiment 4 - TF-IDF and Larger Evaluation Dataset
+
+
+
+I replaced CountVectorizer with TF-IDF while keeping the same Naive Bayes model and training data.
+
+
+
+The model achieved 100% accuracy on the initial validation dataset. However, the dataset contained only 16 samples, so I decided to evaluate both models using a larger dataset of 200 samples.
+
+
+
+\### Results
+
+
+
+\- CountVectorizer accuracy: 93%
+
+\- TF-IDF accuracy: 93.5%
+
+\- TF-IDF macro-F1: 0.935
+
+\- Missed sensitive texts: 0
+
+\- False alarms: 2
+
+
+
+\### Observation
+
+
+
+TF-IDF slightly improved the overall accuracy and reduced false alarms. However, its SECRET recall decreased from 92% to 88%.
+
+
+
+The training accuracy was 99.75%, while the evaluation accuracy was lower. More testing is needed to understand how well the model performs on different data sources.
+
+
+
+\### Next Step
+
+
+
+Test Logistic Regression using the same TF-IDF features and dataset.
+
