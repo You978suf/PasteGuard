@@ -110,11 +110,7 @@ I increased the dataset from 20 to 400 samples using Gretel, OpenAssistant and S
 
 
 
-While preparing the dataset, I faced a Windows file path length problem. I solved it by changing the Hugging Face cache location to a shorter path.
-
-
-
-The model also failed to detect a date of birth written as a birthday.
+The model failed to detect a date of birth written as a birthday.
 
 
 
