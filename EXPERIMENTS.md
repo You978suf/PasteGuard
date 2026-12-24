@@ -139,17 +139,11 @@ The model achieved 100% accuracy on the initial validation dataset. However, the
 
 \### Results
 
-
-
-\- CountVectorizer accuracy: 93%
-
-\- TF-IDF accuracy: 93.5%
-
-\- TF-IDF macro-F1: 0.935
-
-\- Missed sensitive texts: 0
-
-\- False alarms: 2
+* &#x20;CountVectorizer accuracy: 93%
+* TF-IDF accuracy: 93.5%
+* TF-IDF macro-F1: 0.935
+* Missed sensitive texts: 0
+* False alarms: 2
 
 
 
@@ -170,4 +164,48 @@ The training accuracy was 99.75%, while the evaluation accuracy was lower. More 
 
 
 Test Logistic Regression using the same TF-IDF features and dataset.
+
+
+
+\## Experiment 5 - Logistic Regression
+
+
+
+I tested Logistic Regression to see if changing the classification model could improve the results. I kept the same training data, evaluation data and TF-IDF method.
+
+
+
+\### Results
+
+
+
+* Accuracy: 95.5%
+* Macro-F1: 0.955
+* Correct predictions: 191 out of 200
+* Missed sensitive texts: 0
+* False alarms: 2
+
+
+
+Accuracy improved from 93.5% to 95.5%, and PII recall increased from 90% to 98%.
+
+
+
+\### Problems
+
+
+
+SECRET recall remained at 88%. Although the model detected all sensitive texts as sensitive, some were classified under the wrong category.
+
+
+
+The training accuracy reached 100%, so further testing on unseen data is needed.
+
+
+
+\### Next Step
+
+
+
+Analyze the incorrect predictions and test character-level TF-IDF to improve the detection of secrets and personal information.
 

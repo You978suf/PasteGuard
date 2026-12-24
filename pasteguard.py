@@ -2,6 +2,7 @@ import csv
 import sys
 from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
 from sklearn.naive_bayes import MultinomialNB
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, f1_score, classification_report
 
 
@@ -31,13 +32,12 @@ print("Training samples:", len(train_texts))
 print("Evaluation samples:", len(eval_texts))
 
 
-def evaluate(name, vectorizer):
+def evaluate(name, vectorizer, model):
     # Convert text to numbers
     X_train = vectorizer.fit_transform(train_texts)
     X_eval = vectorizer.transform(eval_texts)
 
-    # Train Naive Bayes
-    model = MultinomialNB()
+    # Train the model
     model.fit(X_train, train_labels)
 
     # Make predictions
@@ -65,14 +65,16 @@ def evaluate(name, vectorizer):
     return model
 
 
-# Compare the two methods
-evaluate("CountVectorizer + Naive Bayes", CountVectorizer())
+# Compare the three methods
+evaluate("CountVectorizer + Naive Bayes", CountVectorizer(), MultinomialNB())
+evaluate("TF-IDF + Naive Bayes", TfidfVectorizer(), MultinomialNB())
 
 vectorizer = TfidfVectorizer()
-model = evaluate("TF-IDF + Naive Bayes", vectorizer)
+model = evaluate("TF-IDF + Logistic Regression", vectorizer,
+                 LogisticRegression(max_iter=1000, random_state=42))
 
 # Optional: classify a new sentence
 if len(sys.argv) > 3:
     text = sys.argv[3]
     prediction = model.predict(vectorizer.transform([text]))
-    print("Prediction:", prediction[0])
+    print("Logistic Regression prediction:", prediction[0])
