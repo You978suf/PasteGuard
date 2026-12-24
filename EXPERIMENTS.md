@@ -209,3 +209,37 @@ The training accuracy reached 100%, so further testing on unseen data is needed.
 
 Analyze the incorrect predictions and test character-level TF-IDF to improve the detection of secrets and personal information.
 
+
+
+
+
+\### Error Analysis
+
+
+
+Before changing the model, I investigated the nine incorrect predictions to understand why the model failed.
+
+
+
+Six SECRET samples were classified as PII. I checked the training data and found that 48% of the SECRET samples contained both credential-related and personal information keywords.
+
+
+
+I also examined the influence of individual words on the model's predictions. I found that personal information words sometimes had more influence than credential-related words.
+
+
+
+In some cases, common words and words with different meanings also contributed to incorrect predictions.
+
+
+
+This suggests that the problem is not only the model or the amount of training data, but also how the text is represented and how overlapping categories are handled.
+
+
+
+\### Next Step
+
+
+
+Test word bigrams to see whether adding more context improves the classification results.
+
