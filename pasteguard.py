@@ -65,13 +65,14 @@ def evaluate(name, vectorizer, model):
     return model
 
 
-# Compare the three methods
-evaluate("CountVectorizer + Naive Bayes", CountVectorizer(), MultinomialNB())
-evaluate("TF-IDF + Naive Bayes", TfidfVectorizer(), MultinomialNB())
+# Train the model
+vectorizer = TfidfVectorizer(ngram_range=(1, 2))
 
-vectorizer = TfidfVectorizer()
-model = evaluate("TF-IDF + Logistic Regression", vectorizer,
-                 LogisticRegression(max_iter=1000, random_state=42))
+model = evaluate(
+    "TF-IDF Bigrams + Logistic Regression",
+    vectorizer,
+    LogisticRegression(max_iter=1000, random_state=42)
+)
 
 # Investigate the wrong predictions when requested
 if len(sys.argv) > 3 and sys.argv[3] in ["--errors", "--words"]:

@@ -125,6 +125,7 @@ Most sensitive examples from the public datasets are synthetic, and the validati
 Test different feature extraction and preprocessing methods to improve the model further.
 
 
+
 ## Experiment 4 - TF-IDF and Larger Evaluation Dataset
 
 
@@ -242,4 +243,60 @@ This suggests that the problem is not only the model or the amount of training d
 
 
 Test word bigrams to see whether adding more context improves the classification results.
+
+
+
+
+
+\## Experiment 6 - Word Bigrams
+
+
+
+After investigating the incorrect predictions, I wanted to see if adding more context to the words would improve the model.
+
+
+
+I used TF-IDF with unigrams and bigrams while keeping Logistic Regression and the same dataset.
+
+
+
+\### Results
+
+
+
+* Accuracy: 95%
+* Macro-F1: 0.950
+* SECRET recall: 86%
+* Missed sensitive texts: 0
+* False alarms: 2
+
+
+
+\### Problems
+
+
+
+The accuracy decreased from 95.5% to 95%. None of the previous mistakes were fixed, and one additional SECRET sample was classified as PII.
+
+
+
+The model still struggles when different types of sensitive information appear in the same text.
+
+
+
+\### Conclusion
+
+
+
+Adding bigrams did not improve the results. I decided to return to the previous TF-IDF method.
+
+
+
+\### Next Step
+
+
+
+Test a hybrid approach that combines machine learning with rules to give priority to actual credentials when multiple types of sensitive information are present.
+
+
 
