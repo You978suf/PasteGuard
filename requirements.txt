@@ -1,0 +1,9 @@
+scikit-learn==1.8.0
+numpy==2.4.4
+scipy==1.17.1
+datasets==5.2.0
+huggingface-hub==2.8.0
+pyarrow==27.0.0
+pandas==3.0.2
+joblib==1.5.3
+threadpoolctl==3.6.0
