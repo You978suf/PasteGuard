@@ -1,9 +1,10 @@
 import csv
 import sys
 import re
+from collections import Counter
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score, f1_score, classification_report
+from sklearn.metrics import accuracy_score, f1_score, classification_report, confusion_matrix
 
 
 def load_data(filename):
@@ -40,10 +41,26 @@ def has_credential(text):
     return False
 
 
-def apply_rule(text, prediction):
-    # Give SECRET priority only when the model predicts PII
+def has_email(text):
+    # Use the same pattern as the email error analysis
+    pattern = r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}"
+    return re.search(pattern, text) is not None
+
+
+def apply_credential_rule(text, prediction):
+    # Keep the existing credential rule unchanged
     if prediction == "PII" and has_credential(text):
         return "SECRET"
+    return prediction
+
+
+def apply_rule(text, prediction):
+    prediction = apply_credential_rule(text, prediction)
+
+    # New experiment: only change SAFE predictions that contain an email
+    if prediction == "SAFE" and has_email(text):
+        return "PII"
+
     return prediction
 
 
@@ -75,6 +92,12 @@ train_predictions = [
 ]
 
 model_predictions = model.predict(X_eval)
+
+credential_predictions = [
+    apply_credential_rule(text, prediction)
+    for text, prediction in zip(eval_texts, model_predictions)
+]
+
 predictions = [
     apply_rule(text, prediction)
     for text, prediction in zip(eval_texts, model_predictions)
@@ -99,7 +122,7 @@ for expected, before, after in zip(eval_labels, model_predictions, predictions):
         elif before == expected and after != expected:
             new_mistakes += 1
 
-print("\nModel: TF-IDF + Logistic Regression + Credential Rule")
+print("\nModel: TF-IDF + Logistic Regression + Credential Rule + Email Rule")
 print("Training accuracy:", round(accuracy_score(train_labels, train_predictions) * 100, 2), "%")
 print("Evaluation accuracy:", round(accuracy_score(eval_labels, predictions) * 100, 2), "%")
 print("Macro-F1:", round(f1_score(eval_labels, predictions, average="macro"), 3))
@@ -109,6 +132,83 @@ print("Rule changes:", rule_changes)
 print("Mistakes fixed by rule:", fixed_mistakes)
 print("New mistakes caused by rule:", new_mistakes)
 print(classification_report(eval_labels, predictions, zero_division=0))
+
+# Measure the impact of only the new email rule
+email_changes = 0
+email_fixed = 0
+email_new_mistakes = 0
+
+for expected, before, after in zip(eval_labels, credential_predictions, predictions):
+    if before != after:
+        email_changes += 1
+        if before != expected and after == expected:
+            email_fixed += 1
+        elif before == expected and after != expected:
+            email_new_mistakes += 1
+
+print("Email rule changes:", email_changes)
+print("Mistakes fixed by email rule:", email_fixed)
+print("New mistakes caused by email rule:", email_new_mistakes)
+
+labels = ["SAFE", "PII", "SECRET", "CONFIDENTIAL"]
+print("\nConfusion matrix:")
+print("Label order:", labels)
+print(confusion_matrix(eval_labels, predictions, labels=labels))
+
+print("\nCredential rule coverage:")
+for label in labels:
+    print(label, sum(
+        actual == label and has_credential(text)
+        for text, actual in zip(eval_texts, eval_labels)
+    ))
+
+print("\nEmail rule coverage:")
+for label in labels:
+    print(label, sum(
+        actual == label and has_email(text)
+        for text, actual in zip(eval_texts, eval_labels)
+    ))
+
+# Keep the PII error analysis from the previous experiment
+sources = Counter()
+missed_sources = Counter()
+pii_types = Counter()
+missed_types = Counter()
+
+with open(eval_file, encoding="utf-8-sig") as file:
+    for row, predicted in zip(csv.DictReader(file), predictions):
+        if row["label"] != "PII":
+            continue
+
+        source = row.get("source") or "unknown"
+        sources[source] += 1
+        types = (row.get("source_hint") or "unknown").split(", ")
+
+        for pii_type in types:
+            pii_types[pii_type] += 1
+
+        if predicted == "SAFE":
+            missed_sources[source] += 1
+            for pii_type in types:
+                missed_types[pii_type] += 1
+
+print("\nPII missed by source:")
+for source, total in sources.items():
+    print(source, missed_sources[source], "/", total)
+
+print("\nPII missed by type:")
+for pii_type, total in pii_types.items():
+    print(pii_type, missed_types[pii_type], "/", total)
+
+email_results = Counter()
+for text, actual, predicted in zip(eval_texts, eval_labels, predictions):
+    if has_email(text):
+        email_results[(actual, predicted)] += 1
+
+print("\nEmails found by actual and predicted label:")
+for (actual, predicted), count in email_results.items():
+    print(actual, "->", predicted, ":", count)
+
 
 # Optional: investigate incorrect predictions
 if len(sys.argv) > 3 and sys.argv[3] in ["--errors", "--words"]:

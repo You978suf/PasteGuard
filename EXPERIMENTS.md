@@ -355,3 +355,196 @@ Evaluate the hybrid model using fresh and more varied data to understand its lim
 
 
 
+
+
+
+
+\## Experiment 8 - Generalization on New Data
+
+
+
+After achieving 97% accuracy, I wanted to check whether the model could perform well on different data sources.
+
+
+
+I prepared a new evaluation dataset containing 200 samples. I also checked the category distribution and improved the diversity of the PII and CONFIDENTIAL samples.
+
+
+
+I kept the same 400 training samples and hybrid model.
+
+
+
+\### Results
+
+
+
+* Accuracy: 52.5%
+* Macro-F1: 0.518
+* Missed sensitive texts: 57
+* False alarms: 10
+* Credential rule coverage on SECRET samples: 14%
+
+
+
+\### Problems
+
+
+
+The model performed much worse on the new dataset. Many sensitive texts were classified as SAFE, especially PII.
+
+
+
+The results suggest that the current training data does not represent enough writing styles and sensitive information formats.
+
+
+
+Some evaluation labels still require further review, so these results are preliminary.
+
+
+
+\### Next Step
+
+
+
+Increase the diversity and size of the training dataset while keeping the model and evaluation dataset unchanged. This will help determine whether better training data improves generalization.
+
+
+
+
+
+\## Experiment 9 - Increasing the Training Data
+
+
+
+After getting 52.5% accuracy on the new evaluation dataset, I decided to increase the training data and see if the results would improve.
+
+
+
+I increased the training data from 400 to 9,124 samples, with 2,281 samples for each category. I kept the same model and evaluation dataset.
+
+
+
+\### Results
+
+
+
+* Accuracy improved from 52.5% to 86.5%.
+* Macro-F1 improved from 0.518 to 0.863.
+* Missed sensitive texts decreased from 57 to 16.
+
+
+
+\### Problems
+
+
+
+The results were much better, but the model was still struggling with PII. Also, I noticed that having only 200 evaluation samples might not be enough to understand how well the model works.
+
+
+
+\### Next Step
+
+
+
+Increase the evaluation dataset and use different data sources to test the model on more examples.
+
+
+
+
+
+
+
+\## Experiment 10 - Increasing the Evaluation Data
+
+
+
+After increasing the training data, I wanted to test the model on more examples from different sources.
+
+
+
+I increased the evaluation dataset from 200 to 1,992 samples, with 498 samples for each category. While reviewing the data, I noticed that some confidential examples contained incomplete sentences or table headings, so I improved the way these examples were extracted.
+
+
+
+\### Results
+
+
+
+* Accuracy: 76.05%
+* Macro-F1: 0.755
+* Missed sensitive texts: 267
+* False alarms: 56
+
+
+
+\### Problems
+
+
+
+The accuracy was lower than before. I also noticed that PII was the weakest category, with 184 personal information samples classified as SAFE.
+
+
+
+After investigating these mistakes, I found that 178 of them contained email addresses.
+
+
+
+\### Next Step
+
+
+
+Add a regex rule to detect email addresses and check whether it reduces the number of missed PII samples.
+
+
+
+
+
+
+
+\## Experiment 11 - Email Detection Rule
+
+
+
+From the previous experiment, I found that the model was missing many email addresses.
+
+
+
+I added a simple regex rule that changes the prediction from SAFE to PII when an email address is detected. I did not change the training data or the machine learning model.
+
+
+
+\### Results
+
+
+
+* Accuracy improved from 76.05% to 84.99%.
+* Macro-F1 improved from 0.755 to 0.848.
+* Missed sensitive texts decreased from 267 to 88.
+* PII recall improved from 50.2% to 85.9%.
+* False alarms remained at 56.
+
+
+
+The rule fixed 178 incorrect classifications.
+
+
+
+\### Problems
+
+
+
+I noticed that the evaluation dataset does not contain SAFE examples with email addresses. This means I still need to check whether the rule incorrectly flags public email addresses.
+
+
+
+The results also show that CONFIDENTIAL is now the category with the most missed sensitive information.
+
+
+
+\### Next Step
+
+
+
+Test the email rule on more challenging examples and investigate why the model misses confidential information.
+
