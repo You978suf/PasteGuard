@@ -1,7 +1,7 @@
 import csv
 import sys
-from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
-from sklearn.naive_bayes import MultinomialNB
+import re
+from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, f1_score, classification_report
 
@@ -18,6 +18,35 @@ def load_data(filename):
     return texts, labels
 
 
+def has_credential(text):
+    # Look for credential fields followed by a value
+    fields = r'password|new[\s_-]*password|password[\s_-]*hash|api[\s_-]*key|reset[\s_-]*token|access[\s_-]*token|client[\s_-]*secret'
+    pattern = rf'''\b(?:{fields})\b["']?\s*(?:[:=]\s*["']?|["'])([^\s"',;}}\]]+)'''
+
+    for value in re.findall(pattern, text, re.IGNORECASE):
+        # Ignore common placeholders
+        if value.startswith(("<", "[", "{")):
+            continue
+        if value.lower().startswith(("your_", "your-", "example", "placeholder", "redacted", "replace_me")):
+            continue
+
+        # Require a value with letters and digits or symbols
+        has_letter = any(char.isalpha() for char in value)
+        has_number_or_symbol = any(char.isdigit() or char in "@#$%^&*_-+=/" for char in value)
+
+        if len(value) >= 8 and has_letter and has_number_or_symbol:
+            return True
+
+    return False
+
+
+def apply_rule(text, prediction):
+    # Give SECRET priority only when the model predicts PII
+    if prediction == "PII" and has_credential(text):
+        return "SECRET"
+    return prediction
+
+
 # Choose the training and evaluation files
 train_file = sys.argv[1] if len(sys.argv) > 1 else "train.csv"
 eval_file = sys.argv[2] if len(sys.argv) > 2 else "validation.csv"
@@ -31,72 +60,78 @@ if set(train_texts) & set(eval_texts):
 print("Training samples:", len(train_texts))
 print("Evaluation samples:", len(eval_texts))
 
+# Convert text to numbers and train the model
+vectorizer = TfidfVectorizer()
+X_train = vectorizer.fit_transform(train_texts)
+X_eval = vectorizer.transform(eval_texts)
 
-def evaluate(name, vectorizer, model):
-    # Convert text to numbers
-    X_train = vectorizer.fit_transform(train_texts)
-    X_eval = vectorizer.transform(eval_texts)
+model = LogisticRegression(max_iter=1000, random_state=42)
+model.fit(X_train, train_labels)
 
-    # Train the model
-    model.fit(X_train, train_labels)
+# Apply the rule to the model predictions
+train_predictions = [
+    apply_rule(text, prediction)
+    for text, prediction in zip(train_texts, model.predict(X_train))
+]
 
-    # Make predictions
-    train_predictions = model.predict(X_train)
-    predictions = model.predict(X_eval)
+model_predictions = model.predict(X_eval)
+predictions = [
+    apply_rule(text, prediction)
+    for text, prediction in zip(eval_texts, model_predictions)
+]
 
-    # Calculate the results
-    print("\nModel:", name)
-    print("Training accuracy:", round(accuracy_score(train_labels, train_predictions) * 100, 2), "%")
-    print("Evaluation accuracy:", round(accuracy_score(eval_labels, predictions) * 100, 2), "%")
-    print("Macro-F1:", round(f1_score(eval_labels, predictions, average="macro"), 3))
-    missed_sensitive = 0
-    false_alarms = 0
+missed_sensitive = 0
+false_alarms = 0
+rule_changes = 0
+fixed_mistakes = 0
+new_mistakes = 0
 
-    for expected, predicted in zip(eval_labels, predictions):
-        if expected != "SAFE" and predicted == "SAFE":
-            missed_sensitive += 1
-        elif expected == "SAFE" and predicted != "SAFE":
-            false_alarms += 1
+for expected, before, after in zip(eval_labels, model_predictions, predictions):
+    if expected != "SAFE" and after == "SAFE":
+        missed_sensitive += 1
+    elif expected == "SAFE" and after != "SAFE":
+        false_alarms += 1
 
-    print("Missed sensitive texts:", missed_sensitive)
-    print("False alarms:", false_alarms)
-    print(classification_report(eval_labels, predictions, zero_division=0))
+    if before != after:
+        rule_changes += 1
+        if before != expected and after == expected:
+            fixed_mistakes += 1
+        elif before == expected and after != expected:
+            new_mistakes += 1
 
-    return model
+print("\nModel: TF-IDF + Logistic Regression + Credential Rule")
+print("Training accuracy:", round(accuracy_score(train_labels, train_predictions) * 100, 2), "%")
+print("Evaluation accuracy:", round(accuracy_score(eval_labels, predictions) * 100, 2), "%")
+print("Macro-F1:", round(f1_score(eval_labels, predictions, average="macro"), 3))
+print("Missed sensitive texts:", missed_sensitive)
+print("False alarms:", false_alarms)
+print("Rule changes:", rule_changes)
+print("Mistakes fixed by rule:", fixed_mistakes)
+print("New mistakes caused by rule:", new_mistakes)
+print(classification_report(eval_labels, predictions, zero_division=0))
 
-
-# Train the model
-vectorizer = TfidfVectorizer(ngram_range=(1, 2))
-
-model = evaluate(
-    "TF-IDF Bigrams + Logistic Regression",
-    vectorizer,
-    LogisticRegression(max_iter=1000, random_state=42)
-)
-
-# Investigate the wrong predictions when requested
+# Optional: investigate incorrect predictions
 if len(sys.argv) > 3 and sys.argv[3] in ["--errors", "--words"]:
-    X_eval = vectorizer.transform(eval_texts)
-    predictions = model.predict(X_eval)
-    probabilities = model.predict_proba(X_eval)
     words = vectorizer.get_feature_names_out()
     classes = list(model.classes_)
 
-    print("\nLogistic Regression mistakes:")
+    print("\nHybrid mistakes:")
     for i in range(len(eval_texts)):
         if eval_labels[i] != predictions[i]:
             print("\nSample:", i + 1)
             print("Expected:", eval_labels[i])
-            print("Predicted:", predictions[i])
-            print("Model score:", round(max(probabilities[i]), 3))
+            print("ML prediction:", model_predictions[i])
+            print("Final prediction:", predictions[i])
+
             if sys.argv[3] == "--errors":
                 print("Text:", eval_texts[i])
+            elif model_predictions[i] == eval_labels[i]:
+                print("The rule changed a correct ML prediction.")
             else:
                 expected = classes.index(eval_labels[i])
-                predicted = classes.index(predictions[i])
+                predicted = classes.index(model_predictions[i])
                 word_scores = []
 
-                # Compare the word weights for the two categories
                 for j in X_eval[i].indices:
                     weight = model.coef_[predicted, j] - model.coef_[expected, j]
                     score = float(X_eval[i, j] * weight)
@@ -106,11 +141,12 @@ if len(sys.argv) > 3 and sys.argv[3] in ["--errors", "--words"]:
                 predicted_words = [word for score, word in word_scores if score > 0]
                 expected_words = [word for score, word in reversed(word_scores) if score < 0]
 
-                print("Words supporting prediction:", predicted_words[:5])
+                print("Words supporting ML prediction:", predicted_words[:5])
                 print("Words supporting expected label:", expected_words[:5])
 
 # Optional: classify a new sentence
 elif len(sys.argv) > 3:
     text = sys.argv[3]
-    prediction = model.predict(vectorizer.transform([text]))
-    print("Logistic Regression prediction:", prediction[0])
+    prediction = model.predict(vectorizer.transform([text]))[0]
+    print("ML prediction:", prediction)
+    print("Final prediction:", apply_rule(text, prediction))

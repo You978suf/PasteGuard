@@ -300,3 +300,58 @@ Test a hybrid approach that combines machine learning with rules to give priorit
 
 
 
+
+
+
+
+\## Experiment 7 - Hybrid Classification
+
+
+
+Based on the error analysis, I combined Logistic Regression with a rule-based approach.
+
+
+
+I returned to the original TF-IDF method and added a rule that changes PII predictions to SECRET when a credential-like value is detected.
+
+
+
+I kept the training and evaluation datasets unchanged.
+
+
+
+\### Results
+
+
+
+* Accuracy: 97%
+* Macro-F1: 0.970
+* SECRET recall: 94%
+* Rule changes: 3
+* Mistakes fixed: 3
+* New mistakes introduced: 0
+* Missed sensitive texts: 0
+* False alarms: 2
+
+
+
+\### Problems
+
+
+
+The rule does not recognize all credential formats. The model also continues to misclassify some safe sentences.
+
+
+
+The evaluation dataset has been used several times during development, so the current results may not represent performance on completely unseen data.
+
+
+
+\### Next Step
+
+
+
+Evaluate the hybrid model using fresh and more varied data to understand its limitations before making further improvements.
+
+
+
