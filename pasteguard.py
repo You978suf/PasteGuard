@@ -1,252 +1,304 @@
 import csv
-import sys
 import re
+from pathlib import Path
 from collections import Counter
+
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score, f1_score, classification_report, confusion_matrix
+from sklearn.metrics import accuracy_score, f1_score
+from sklearn.metrics import classification_report, confusion_matrix
+
+
+def main():
+    # 1. Read the sentences and their correct answers.
+    train_texts, train_labels = load_data("train_large.csv")
+    test_texts, test_labels = load_data("test_large_review.csv")
+
+    # 2. Make sure the same text is not in both files.
+    training_examples = set(train_texts)
+
+    for text in test_texts:
+        if text in training_examples:
+            raise ValueError("Training and evaluation texts overlap.")
+
+    # 3. Clean the texts. Keep the originals for the email and password rules.
+    clean_train = []
+    for text in train_texts:
+        clean_text = preprocess(text)
+        clean_train.append(clean_text)
+
+    clean_test = []
+    for text in test_texts:
+        clean_text = preprocess(text)
+        clean_test.append(clean_text)
+
+    # Two messages can become the same when we replace their email addresses.
+    check_clean_texts(clean_train, clean_test)
+
+    # 4. Turn the words into numbers. We already made the text lowercase.
+    vectorizer = TfidfVectorizer(lowercase=False)
+
+    # Learn the words and their weights from the training file.
+    train_features = vectorizer.fit_transform(clean_train)
+
+    # Use those same words and weights for the test file.
+    test_features = vectorizer.transform(clean_test)
+
+    # 5. Teach the model which label goes with each training example.
+    model = LogisticRegression(max_iter=1000, random_state=42)
+    model.fit(train_features, train_labels)
+
+    # 6. Ask the model to predict a label for each text.
+    train_predictions = model.predict(train_features)
+    test_predictions = model.predict(test_features)
+
+    # 7. Check each prediction using the original text.
+    final_train = apply_rules(train_texts, train_predictions)
+    final_test = apply_rules(test_texts, test_predictions)
+
+    # 8. Compare the final predictions with the correct answers.
+    show_results(train_labels, final_train, test_labels, final_test)
+
+    # 9. Check which mistakes the rules fixed or caused.
+    show_errors(test_labels, test_predictions, final_test)
+
+    # 10. Optional. Put a sentence between the quotes to try it.
+    sentence = ""
+
+    if sentence != "":
+        clean_sentence = preprocess(sentence)
+
+        # The model expects a list, even for one sentence.
+        features = vectorizer.transform([clean_sentence])
+        predictions = model.predict(features)
+        model_label = predictions[0]
+
+        final_label = check_one_text(sentence, model_label)
+        print("ML prediction:", model_label)
+        print("Final prediction:", final_label)
 
 
 def load_data(filename):
     texts = []
     labels = []
 
-    with open(filename, encoding="utf-8-sig") as file:
-        for row in csv.DictReader(file):
-            texts.append(row["text"])
-            labels.append(row["label"])
+    # Look for the CSV file in the same folder as this Python file.
+    folder = Path(__file__).resolve().parent
+    file_path = folder / filename
 
+    with open(file_path, encoding="utf-8-sig", newline="") as file:
+        rows = csv.DictReader(file)
+
+        for row in rows:
+            text = row["text"]
+            label = row["label"]
+
+            texts.append(text)
+            labels.append(label)
+
+    print("Loaded", filename, "-", len(texts), "samples")
     return texts, labels
 
 
+# Both the cleaning step and the email rule use this pattern.
+EMAIL_PATTERN = r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}"
+
+
+def preprocess(text):
+    text = re.sub(EMAIL_PATTERN, " email_token ", text)
+    text = text.lower()
+
+    return text
+
+
+def check_clean_texts(clean_train, clean_test):
+    # A set keeps one copy of each text.
+    training_examples = set(clean_train)
+    test_examples = set(clean_test)
+    shared_count = 0
+
+    for text in test_examples:
+        if text in training_examples:
+            shared_count += 1
+
+    if shared_count > 0:
+        print("Shared texts after preprocessing:", shared_count)
+
+
+def apply_rules(texts, predictions):
+    final_predictions = []
+
+    # The text and its prediction have the same position in both lists.
+    for i in range(len(texts)):
+        text = texts[i]
+        model_label = predictions[i]
+
+        final_label = check_one_text(text, model_label)
+        final_predictions.append(final_label)
+
+    return final_predictions
+
+
+def check_one_text(text, model_label):
+    # Rule 1. A message with personal details may also contain a password.
+    if model_label == "PII":
+        if has_credential(text):
+            return "SECRET"
+
+    # Rule 2. The model may have missed an email address.
+    if model_label == "SAFE":
+        email = re.search(EMAIL_PATTERN, text)
+        if email is not None:
+            return "PII"
+
+    # If neither rule applies, keep the model's answer.
+    return model_label
+
+
 def has_credential(text):
-    # Look for credential fields followed by a value
-    fields = r'password|new[\s_-]*password|password[\s_-]*hash|api[\s_-]*key|reset[\s_-]*token|access[\s_-]*token|client[\s_-]*secret'
-    pattern = rf'''\b(?:{fields})\b["']?\s*(?:[:=]\s*["']?|["'])([^\s"',;}}\]]+)'''
+    # This pattern has three parts. It finds a field name, a separator
+    # and a value. Only the value is returned for us to check.
+    pattern = r"""
+        # 1. Field name. The words can have spaces, underscores or hyphens.
+        \b(?:
+            password
+          | new[\s_-]*password
+          | password[\s_-]*hash
+          | api[\s_-]*key
+          | reset[\s_-]*token
+          | access[\s_-]*token
+          | client[\s_-]*secret
+        )\b
 
-    for value in re.findall(pattern, text, re.IGNORECASE):
-        # Ignore common placeholders
-        if value.startswith(("<", "[", "{")):
-            continue
-        if value.lower().startswith(("your_", "your-", "example", "placeholder", "redacted", "replace_me")):
-            continue
+        # 2. A colon, an equals sign or a quote before the value.
+        ["']?\s*
+        (?:[:=]\s*["']?|["'])
 
-        # Require a value with letters and digits or symbols
-        has_letter = any(char.isalpha() for char in value)
-        has_number_or_symbol = any(char.isdigit() or char in "@#$%^&*_-+=/" for char in value)
+        # 3. The value itself.
+        ([^\s"',;}\]]+)
+    """
 
-        if len(value) >= 8 and has_letter and has_number_or_symbol:
+    # IGNORECASE accepts both 'Password' and 'password'.
+    # VERBOSE lets us write the pattern on several lines with comments.
+    values = re.findall(pattern, text, re.IGNORECASE | re.VERBOSE)
+
+    for value in values:
+        if looks_like_credential(value):
             return True
 
     return False
 
 
-def has_email(text):
-    # Use the same pattern as the email error analysis
-    pattern = r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}"
-    return re.search(pattern, text) is not None
+def looks_like_credential(value):
+    if len(value) < 8:
+        return False
+
+    # Skip placeholders such as your_password.
+    placeholders = [
+        "<", "[", "{", "your_", "your-", "example",
+        "placeholder", "redacted", "replace_me"
+    ]
+
+    lower_value = value.lower()
+    for start in placeholders:
+        if lower_value.startswith(start):
+            return False
+
+    # Look for a letter and at least one digit or accepted symbol.
+    has_letter = False
+    has_digit_or_symbol = False
+
+    for character in value:
+        if character.isalpha():
+            has_letter = True
+
+        if character.isdigit():
+            has_digit_or_symbol = True
+
+        if character in "@#$%^&*_-+=/":
+            has_digit_or_symbol = True
+
+    if has_letter and has_digit_or_symbol:
+        return True
+
+    return False
 
 
-def apply_credential_rule(text, prediction):
-    # Keep the existing credential rule unchanged
-    if prediction == "PII" and has_credential(text):
-        return "SECRET"
-    return prediction
+def show_results(train_labels, final_train, test_labels, final_test):
+    train_accuracy = accuracy_score(train_labels, final_train)
+    test_accuracy = accuracy_score(test_labels, final_test)
+    macro_f1 = f1_score(test_labels, final_test, average="macro")
+
+    train_percent = round(train_accuracy * 100, 2)
+    test_percent = round(test_accuracy * 100, 2)
+
+    print("Training accuracy:", train_percent, "%")
+    print("Evaluation accuracy:", test_percent, "%")
+    print("Macro-F1:", round(macro_f1, 3))
+
+    report = classification_report(test_labels, final_test, zero_division=0)
+    print(report)
+
+    labels = ["SAFE", "PII", "SECRET", "CONFIDENTIAL"]
+    matrix = confusion_matrix(test_labels, final_test, labels=labels)
+
+    print("Confusion matrix (rows = actual, columns = predicted):", labels)
+    print(matrix)
 
 
-def apply_rule(text, prediction):
-    prediction = apply_credential_rule(text, prediction)
+def show_errors(test_labels, model_predictions, final_predictions):
+    total_mistakes = 0
+    missed_sensitive = 0
+    false_alarms = 0
+    fixed_by_rules = 0
+    caused_by_rules = 0
 
-    # New experiment: only change SAFE predictions that contain an email
-    if prediction == "SAFE" and has_email(text):
-        return "PII"
+    # Counter starts the count for each type of mistake at zero.
+    mistakes = Counter()
+    examples = {}
 
-    return prediction
+    for i in range(len(test_labels)):
+        correct_label = test_labels[i]
+        model_label = model_predictions[i]
+        final_label = final_predictions[i]
 
+        # Did a rule fix a wrong answer or change a correct one?
+        if model_label != correct_label and final_label == correct_label:
+            fixed_by_rules += 1
 
-# Choose the training and evaluation files
-train_file = sys.argv[1] if len(sys.argv) > 1 else "train.csv"
-eval_file = sys.argv[2] if len(sys.argv) > 2 else "validation.csv"
+        if model_label == correct_label and final_label != correct_label:
+            caused_by_rules += 1
 
-train_texts, train_labels = load_data(train_file)
-eval_texts, eval_labels = load_data(eval_file)
+        # A miss means a sensitive text was marked SAFE.
+        if correct_label != "SAFE" and final_label == "SAFE":
+            missed_sensitive += 1
 
-if set(train_texts) & set(eval_texts):
-    raise ValueError("Training and evaluation texts overlap.")
+        # A false alarm means a safe text was marked sensitive.
+        if correct_label == "SAFE" and final_label != "SAFE":
+            false_alarms += 1
 
-print("Training samples:", len(train_texts))
-print("Evaluation samples:", len(eval_texts))
+        if final_label != correct_label:
+            total_mistakes += 1
+            mistake = correct_label + " -> " + final_label
+            mistakes[mistake] += 1
 
-# Convert text to numbers and train the model
-vectorizer = TfidfVectorizer()
-X_train = vectorizer.fit_transform(train_texts)
-X_eval = vectorizer.transform(eval_texts)
+            # Save one example number. Do not print the private text.
+            if mistake not in examples:
+                sample_number = i + 1
+                examples[mistake] = f"sample {sample_number}, model predicted {model_label}"
 
-model = LogisticRegression(max_iter=1000, random_state=42)
-model.fit(X_train, train_labels)
+    print("\nTotal mistakes:", total_mistakes)
+    print("Missed sensitive texts:", missed_sensitive)
+    print("False alarms:", false_alarms)
+    print("Mistakes fixed by rules:", fixed_by_rules)
+    print("New mistakes caused by rules:", caused_by_rules)
 
-# Apply the rule to the model predictions
-train_predictions = [
-    apply_rule(text, prediction)
-    for text, prediction in zip(train_texts, model.predict(X_train))
-]
-
-model_predictions = model.predict(X_eval)
-
-credential_predictions = [
-    apply_credential_rule(text, prediction)
-    for text, prediction in zip(eval_texts, model_predictions)
-]
-
-predictions = [
-    apply_rule(text, prediction)
-    for text, prediction in zip(eval_texts, model_predictions)
-]
-
-missed_sensitive = 0
-false_alarms = 0
-rule_changes = 0
-fixed_mistakes = 0
-new_mistakes = 0
-
-for expected, before, after in zip(eval_labels, model_predictions, predictions):
-    if expected != "SAFE" and after == "SAFE":
-        missed_sensitive += 1
-    elif expected == "SAFE" and after != "SAFE":
-        false_alarms += 1
-
-    if before != after:
-        rule_changes += 1
-        if before != expected and after == expected:
-            fixed_mistakes += 1
-        elif before == expected and after != expected:
-            new_mistakes += 1
-
-print("\nModel: TF-IDF + Logistic Regression + Credential Rule + Email Rule")
-print("Training accuracy:", round(accuracy_score(train_labels, train_predictions) * 100, 2), "%")
-print("Evaluation accuracy:", round(accuracy_score(eval_labels, predictions) * 100, 2), "%")
-print("Macro-F1:", round(f1_score(eval_labels, predictions, average="macro"), 3))
-print("Missed sensitive texts:", missed_sensitive)
-print("False alarms:", false_alarms)
-print("Rule changes:", rule_changes)
-print("Mistakes fixed by rule:", fixed_mistakes)
-print("New mistakes caused by rule:", new_mistakes)
-print(classification_report(eval_labels, predictions, zero_division=0))
-
-# Measure the impact of only the new email rule
-email_changes = 0
-email_fixed = 0
-email_new_mistakes = 0
-
-for expected, before, after in zip(eval_labels, credential_predictions, predictions):
-    if before != after:
-        email_changes += 1
-        if before != expected and after == expected:
-            email_fixed += 1
-        elif before == expected and after != expected:
-            email_new_mistakes += 1
-
-print("Email rule changes:", email_changes)
-print("Mistakes fixed by email rule:", email_fixed)
-print("New mistakes caused by email rule:", email_new_mistakes)
-
-labels = ["SAFE", "PII", "SECRET", "CONFIDENTIAL"]
-print("\nConfusion matrix:")
-print("Label order:", labels)
-print(confusion_matrix(eval_labels, predictions, labels=labels))
-
-print("\nCredential rule coverage:")
-for label in labels:
-    print(label, sum(
-        actual == label and has_credential(text)
-        for text, actual in zip(eval_texts, eval_labels)
-    ))
-
-print("\nEmail rule coverage:")
-for label in labels:
-    print(label, sum(
-        actual == label and has_email(text)
-        for text, actual in zip(eval_texts, eval_labels)
-    ))
-
-# Keep the PII error analysis from the previous experiment
-sources = Counter()
-missed_sources = Counter()
-pii_types = Counter()
-missed_types = Counter()
-
-with open(eval_file, encoding="utf-8-sig") as file:
-    for row, predicted in zip(csv.DictReader(file), predictions):
-        if row["label"] != "PII":
-            continue
-
-        source = row.get("source") or "unknown"
-        sources[source] += 1
-        types = (row.get("source_hint") or "unknown").split(", ")
-
-        for pii_type in types:
-            pii_types[pii_type] += 1
-
-        if predicted == "SAFE":
-            missed_sources[source] += 1
-            for pii_type in types:
-                missed_types[pii_type] += 1
-
-print("\nPII missed by source:")
-for source, total in sources.items():
-    print(source, missed_sources[source], "/", total)
-
-print("\nPII missed by type:")
-for pii_type, total in pii_types.items():
-    print(pii_type, missed_types[pii_type], "/", total)
-
-email_results = Counter()
-for text, actual, predicted in zip(eval_texts, eval_labels, predictions):
-    if has_email(text):
-        email_results[(actual, predicted)] += 1
-
-print("\nEmails found by actual and predicted label:")
-for (actual, predicted), count in email_results.items():
-    print(actual, "->", predicted, ":", count)
+    # Show the most frequent mistakes first.
+    for mistake, count in mistakes.most_common():
+        example = examples[mistake]
+        print(f"{mistake}: {count} ({example})")
 
 
-# Optional: investigate incorrect predictions
-if len(sys.argv) > 3 and sys.argv[3] in ["--errors", "--words"]:
-    words = vectorizer.get_feature_names_out()
-    classes = list(model.classes_)
-
-    print("\nHybrid mistakes:")
-    for i in range(len(eval_texts)):
-        if eval_labels[i] != predictions[i]:
-            print("\nSample:", i + 1)
-            print("Expected:", eval_labels[i])
-            print("ML prediction:", model_predictions[i])
-            print("Final prediction:", predictions[i])
-
-            if sys.argv[3] == "--errors":
-                print("Text:", eval_texts[i])
-            elif model_predictions[i] == eval_labels[i]:
-                print("The rule changed a correct ML prediction.")
-            else:
-                expected = classes.index(eval_labels[i])
-                predicted = classes.index(model_predictions[i])
-                word_scores = []
-
-                for j in X_eval[i].indices:
-                    weight = model.coef_[predicted, j] - model.coef_[expected, j]
-                    score = float(X_eval[i, j] * weight)
-                    word_scores.append((score, words[j]))
-
-                word_scores.sort(reverse=True)
-                predicted_words = [word for score, word in word_scores if score > 0]
-                expected_words = [word for score, word in reversed(word_scores) if score < 0]
-
-                print("Words supporting ML prediction:", predicted_words[:5])
-                print("Words supporting expected label:", expected_words[:5])
-
-# Optional: classify a new sentence
-elif len(sys.argv) > 3:
-    text = sys.argv[3]
-    prediction = model.predict(vectorizer.transform([text]))[0]
-    print("ML prediction:", prediction)
-    print("Final prediction:", apply_rule(text, prediction))
+# Start the program here.
+if __name__ == "__main__":
+    main()
