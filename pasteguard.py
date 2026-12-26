@@ -32,11 +32,9 @@ def main():
         clean_text = preprocess(text)
         clean_test.append(clean_text)
 
-    # Two messages can become the same when we replace their email addresses.
-    check_clean_texts(clean_train, clean_test)
 
     # 4. Turn the words into numbers. We already made the text lowercase.
-    vectorizer = TfidfVectorizer(lowercase=False)
+    vectorizer = TfidfVectorizer()
 
     # Learn the words and their weights from the training file.
     train_features = vectorizer.fit_transform(clean_train)
@@ -78,25 +76,14 @@ def main():
         print("Final prediction:", final_label)
 
 
+import pandas as pd
+
 def load_data(filename):
-    texts = []
-    labels = []
+    data = pd.read_csv(filename)
 
-    # Look for the CSV file in the same folder as this Python file.
-    folder = Path(__file__).resolve().parent
-    file_path = folder / filename
+    texts = data["text"].tolist()
+    labels = data["label"].tolist()
 
-    with open(file_path, encoding="utf-8-sig", newline="") as file:
-        rows = csv.DictReader(file)
-
-        for row in rows:
-            text = row["text"]
-            label = row["label"]
-
-            texts.append(text)
-            labels.append(label)
-
-    print("Loaded", filename, "-", len(texts), "samples")
     return texts, labels
 
 
@@ -106,23 +93,8 @@ EMAIL_PATTERN = r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}"
 
 def preprocess(text):
     text = re.sub(EMAIL_PATTERN, " email_token ", text)
-    text = text.lower()
 
     return text
-
-
-def check_clean_texts(clean_train, clean_test):
-    # A set keeps one copy of each text.
-    training_examples = set(clean_train)
-    test_examples = set(clean_test)
-    shared_count = 0
-
-    for text in test_examples:
-        if text in training_examples:
-            shared_count += 1
-
-    if shared_count > 0:
-        print("Shared texts after preprocessing:", shared_count)
 
 
 def apply_rules(texts, predictions):
@@ -141,15 +113,12 @@ def apply_rules(texts, predictions):
 
 def check_one_text(text, model_label):
     # Rule 1. A message with personal details may also contain a password.
-    if model_label == "PII":
-        if has_credential(text):
-            return "SECRET"
+    if model_label == "PII" and has_credential(text):
+        return "SECRET"
 
     # Rule 2. The model may have missed an email address.
-    if model_label == "SAFE":
-        email = re.search(EMAIL_PATTERN, text)
-        if email is not None:
-            return "PII"
+    if model_label == "SAFE" and re.search(EMAIL_PATTERN, text):
+        return "PII"
 
     # If neither rule applies, keep the model's answer.
     return model_label
@@ -193,18 +162,14 @@ def looks_like_credential(value):
     if len(value) < 8:
         return False
 
-    # Skip placeholders such as your_password.
-    placeholders = [
+    placeholders = (
         "<", "[", "{", "your_", "your-", "example",
         "placeholder", "redacted", "replace_me"
-    ]
+    )
 
-    lower_value = value.lower()
-    for start in placeholders:
-        if lower_value.startswith(start):
-            return False
+    if value.lower().startswith(placeholders):
+        return False
 
-    # Look for a letter and at least one digit or accepted symbol.
     has_letter = False
     has_digit_or_symbol = False
 
@@ -212,16 +177,10 @@ def looks_like_credential(value):
         if character.isalpha():
             has_letter = True
 
-        if character.isdigit():
+        if character.isdigit() or character in "@#$%^&*_-+=/":
             has_digit_or_symbol = True
 
-        if character in "@#$%^&*_-+=/":
-            has_digit_or_symbol = True
-
-    if has_letter and has_digit_or_symbol:
-        return True
-
-    return False
+    return has_letter and has_digit_or_symbol
 
 
 def show_results(train_labels, final_train, test_labels, final_test):
